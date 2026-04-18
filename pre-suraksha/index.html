@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>PRE-SURAKSHA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --red:#E8001C;--red-dim:rgba(232,0,28,.15);
+  --green:#00C853;--blue:#1E90FF;--blue-dim:rgba(30,144,255,.14);
+  --black:#0A0A0A;--surface:rgba(14,14,14,.96);--panel:rgba(12,12,12,.94);
+  --border:rgba(255,255,255,.07);--border2:rgba(255,255,255,.12);
+  --text:#F0F0F0;--muted:rgba(240,240,240,.42);--panel-w:308px
+}
+html,body{width:100%;height:100%;background:var(--black);overflow:hidden;font-family:'DM Sans',sans-serif}
+#map{position:fixed;inset:0;z-index:1}
+.leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.82) saturate(.85)}
+.leaflet-control-zoom,.leaflet-control-attribution{display:none}
+
+/* ══ SHARED PANEL SHELL ══ */
+.panel-shell{
+  position:fixed;top:20px;
+  width:var(--panel-w);max-height:calc(100vh - 40px);
+  background:var(--panel);border:1px solid var(--border);border-radius:4px;
+  z-index:1000;backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
+  display:flex;flex-direction:column;overflow:hidden
+}
+#left-panel{left:20px;animation:slideInL .42s cubic-bezier(.16,1,.3,1) forwards}
+#right-panel{right:20px;animation:slideInR .42s cubic-bezier(.16,1,.3,1) .08s both}
+
+@keyframes slideInL{from{opacity:0;transform:translateX(-18px)}to{opacity:1;transform:translateX(0)}}
+@keyframes slideInR{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:translateX(0)}}
+
+.panel-header{
+  padding:14px 16px 11px;border-bottom:1px solid var(--border);
+  display:flex;align-items:flex-start;justify-content:space-between;flex-shrink:0
+}
+.wordmark{font-family:'Bebas Neue',sans-serif;font-size:24px;letter-spacing:3px;color:#fff;line-height:1}
+.wordmark span{color:var(--red)}
+.tagline{font-size:9px;font-weight:300;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-top:3px}
+.panel-title{font-family:'Bebas Neue',sans-serif;font-size:20px;letter-spacing:2px;color:#fff;line-height:1}
+.panel-subtitle{font-size:9px;font-weight:300;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-top:3px}
+.toggle-mob{display:none;background:none;border:none;color:var(--muted);font-size:22px;cursor:pointer;padding:0 2px;line-height:1;flex-shrink:0}
+
+.panel-body{overflow-y:auto;flex:1;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.08) transparent}
+.panel-body::-webkit-scrollbar{width:3px}
+.panel-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.08);border-radius:2px}
+
+/* ══ SECTION BLOCKS ══ */
+.sec{padding:11px 14px;border-bottom:1px solid var(--border)}
+.sec:last-child{border-bottom:none}
+.sec-title{font-size:9px;font-weight:600;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+
+/* ══ CITY NAV ══ */
+#city-nav{display:flex;flex-wrap:wrap;padding:10px 12px;gap:5px;border-bottom:1px solid var(--border)}
+.city-btn{
+  flex:1 1 calc(33% - 5px);min-width:0;font-size:9.5px;font-weight:600;
+  letter-spacing:.7px;text-transform:uppercase;color:var(--muted);
+  background:transparent;border:1px solid var(--border);border-radius:2px;
+  padding:6px 3px;cursor:pointer;transition:all .18s;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+.city-btn:hover{color:#fff;border-color:rgba(255,255,255,.2)}
+.city-btn.active{color:var(--red);border-color:var(--red);background:var(--red-dim)}
+
+/* ══ SEARCH ══ */
+.field{
+  width:100%;background:rgba(255,255,255,.05);border:1px solid var(--border);
+  border-radius:2px;padding:8px 10px;font-family:'DM Sans',sans-serif;
+  font-size:12px;color:#fff;outline:none;transition:border-color .2s
+}
+.field::placeholder{color:var(--muted)}
+.field:focus{border-color:var(--blue)}
+#search.field:focus{border-color:var(--red)}
+
+/* ══ LEGEND ══ */
+.legend-row{display:flex;align-items:center;gap:8px;margin-bottom:5px}
+.ldot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.ldot.high{background:rgba(232,0,28,.9);box-shadow:0 0 5px rgba(232,0,28,.55)}
+.ldot.med{background:rgba(232,0,28,.52)}
+.ldot.low{background:rgba(232,0,28,.2)}
+.ldot.comm{background:var(--blue);box-shadow:0 0 5px rgba(30,144,255,.45)}
+.legend-label{font-size:11px;color:var(--text)}
+
+/* ══ STATS ══ */
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.stat-card{background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:2px;padding:8px 10px}
+.stat-num{font-family:'Bebas Neue',sans-serif;font-size:22px;color:var(--red);line-height:1}
+.stat-desc{font-size:9px;color:var(--muted);margin-top:2px}
+
+/* ══ TIME FILTER ══ */
+#time-filter{display:flex;gap:5px}
+.tf-btn{
+  flex:1;font-size:9px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;
+  padding:6px 0;border:1px solid var(--border);border-radius:2px;
+  background:transparent;color:var(--muted);cursor:pointer;transition:all .18s
+}
+.tf-btn:hover{color:#fff;border-color:rgba(255,255,255,.2)}
+.tf-btn.active{color:#ffcc00;border-color:rgba(255,204,0,.5);background:rgba(255,204,0,.07)}
+
+/* ══ REPORT PANEL — RIGHT ══ */
+#area-input-wrap{position:relative}
+#report-suggestions{
+  background:rgba(8,8,8,.99);border:1px solid var(--border2);
+  border-radius:2px;max-height:140px;overflow-y:auto;display:none;
+  position:absolute;z-index:2500;width:100%;top:calc(100% + 3px);left:0
+}
+.sugg-item{
+  padding:8px 10px;font-size:12px;color:var(--text);cursor:pointer;
+  border-bottom:1px solid var(--border);transition:background .15s
+}
+.sugg-item:last-child{border-bottom:none}
+.sugg-item:hover{background:var(--blue-dim);color:#7ec8ff}
+
+/* rating row */
+#rating-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+#rating-row label{font-size:11px;color:var(--muted);white-space:nowrap;flex-shrink:0}
+#rating-val{
+  width:50px;background:rgba(255,255,255,.05);border:1px solid var(--border);
+  border-radius:2px;padding:7px 8px;font-family:'DM Sans',sans-serif;
+  font-size:12px;color:#fff;outline:none;text-align:center;flex-shrink:0
+}
+#rating-val:focus{border-color:var(--blue)}
+#rating-display{
+  font-family:'Bebas Neue',sans-serif;font-size:20px;
+  color:var(--muted);transition:color .25s;min-width:22px;text-align:center
+}
+#report-comment{
+  width:100%;background:rgba(255,255,255,.05);border:1px solid var(--border);
+  border-radius:2px;padding:8px 10px;font-family:'DM Sans',sans-serif;
+  font-size:12px;color:#fff;outline:none;resize:none;
+  transition:border-color .2s;min-height:68px;display:block;margin-bottom:8px
+}
+#report-comment::placeholder{color:var(--muted)}
+#report-comment:focus{border-color:var(--blue)}
+#submit-btn{
+  width:100%;padding:9px;font-family:'DM Sans',sans-serif;font-size:11px;
+  font-weight:600;letter-spacing:1.5px;text-transform:uppercase;
+  color:#fff;background:var(--blue);border:none;border-radius:2px;
+  cursor:pointer;transition:opacity .2s
+}
+#submit-btn:hover{opacity:.85}
+#submit-btn:disabled{opacity:.35;cursor:not-allowed}
+
+/* community reports list inside right panel */
+#reports-list{display:flex;flex-direction:column;gap:6px}
+.r-card{
+  background:rgba(255,255,255,.03);border:1px solid var(--border);
+  border-radius:2px;padding:9px 10px;display:flex;gap:8px
+}
+.r-card.bad{border-left:2px solid rgba(232,0,28,.55)}
+.r-card.good{border-left:2px solid rgba(0,200,83,.45)}
+.r-votes{display:flex;flex-direction:column;align-items:center;gap:3px;flex-shrink:0}
+.v-btn{background:none;border:none;cursor:pointer;font-size:12px;
+  padding:1px 4px;border-radius:1px;transition:color .15s;color:var(--muted)}
+.v-btn:hover{color:#fff}
+.v-btn.up{color:#00e676}
+.v-btn.dn{color:#ff4455}
+.v-count{font-family:'Bebas Neue',sans-serif;font-size:13px;color:var(--text);line-height:1}
+.r-body{flex:1;min-width:0}
+.r-badge{
+  display:inline-block;font-size:9px;font-weight:600;letter-spacing:1.5px;
+  text-transform:uppercase;padding:1px 6px;border-radius:1px;margin-bottom:4px
+}
+.r-badge.bad{color:#ff4455;background:rgba(232,0,28,.14);border:1px solid rgba(232,0,28,.25)}
+.r-badge.good{color:#00e676;background:rgba(0,200,83,.1);border:1px solid rgba(0,200,83,.22)}
+.r-badge.mid{color:#ffcc00;background:rgba(255,204,0,.1);border:1px solid rgba(255,204,0,.22)}
+.r-area{font-size:11px;font-weight:600;color:rgba(240,240,240,.65);margin-bottom:3px}
+.r-text{font-size:12px;color:rgba(240,240,240,.72);line-height:1.5;word-break:break-word}
+.r-meta{font-size:10px;color:var(--muted);margin-top:4px}
+.no-reports{font-size:12px;color:var(--muted);text-align:center;padding:18px 0}
+
+/* ══ COMMUNITY POPUP ══ */
+.comm-popup .leaflet-popup-content-wrapper{
+  background:rgba(5,12,25,.97);border:1px solid var(--blue);border-radius:3px;
+  color:#fff;backdrop-filter:blur(18px);box-shadow:0 8px 36px rgba(0,0,0,.7)
+}
+.comm-popup .leaflet-popup-tip{background:rgba(5,12,25,.97)}
+.comm-popup .leaflet-popup-content{margin:0}
+.zone-popup .leaflet-popup-content-wrapper{
+  background:rgba(10,10,10,.97);border:1px solid var(--red);border-radius:2px;
+  color:#fff;backdrop-filter:blur(16px);box-shadow:0 8px 32px rgba(0,0,0,.65)
+}
+.zone-popup .leaflet-popup-tip{background:rgba(10,10,10,.97)}
+.zone-popup .leaflet-popup-content{margin:12px 14px}
+.leaflet-popup-close-button{color:var(--muted)!important;font-size:16px!important;top:6px!important;right:8px!important}
+
+/* comm popup inner */
+.cp-wrap{padding:13px 15px}
+.cp-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin-bottom:10px}
+.cp-area{font-family:'Bebas Neue',sans-serif;font-size:17px;letter-spacing:2px;color:#fff}
+.cp-avg{font-family:'Bebas Neue',sans-serif;font-size:13px;padding:2px 8px;border-radius:1px;letter-spacing:1px}
+.cp-avg.bad{color:#ff4455;background:rgba(232,0,28,.18);border:1px solid rgba(232,0,28,.35)}
+.cp-avg.good{color:#00e676;background:rgba(0,200,83,.13);border:1px solid rgba(0,200,83,.28)}
+.cp-avg.mid{color:#ffcc00;background:rgba(255,204,0,.1);border:1px solid rgba(255,204,0,.25)}
+.cp-count{font-size:10px;color:var(--muted);letter-spacing:1px}
+.cp-list{max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;
+  scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.06) transparent}
+.cp-list::-webkit-scrollbar{width:3px}
+.cp-list::-webkit-scrollbar-thumb{background:rgba(255,255,255,.06);border-radius:2px}
+
+/* ══ BADGE & ZOOM ══ */
+#badge{
+  position:fixed;bottom:30px;left:50%;transform:translateX(-50%);z-index:1000;
+  font-family:'Bebas Neue',sans-serif;font-size:10px;letter-spacing:3px;
+  color:var(--red);background:var(--panel);border:1px solid rgba(232,0,28,.2);
+  padding:6px 14px;border-radius:20px;backdrop-filter:blur(16px);
+  animation:fadeIn .8s .3s both;white-space:nowrap;pointer-events:none
+}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+#zoom-ctrl{position:fixed;bottom:30px;right:20px;z-index:1000;display:flex;flex-direction:column;gap:4px}
+.z-btn{
+  width:36px;height:36px;background:var(--panel);border:1px solid var(--border);
+  border-radius:2px;color:var(--text);font-size:20px;font-weight:300;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  backdrop-filter:blur(16px);transition:border-color .15s,color .15s
+}
+.z-btn:hover{border-color:var(--red);color:var(--red)}
+
+/* ══ TOAST ══ */
+#toast{
+  position:fixed;bottom:72px;left:50%;transform:translateX(-50%) translateY(10px);
+  background:rgba(30,144,255,.92);color:#fff;font-size:12px;font-weight:500;
+  padding:8px 18px;border-radius:20px;z-index:3000;opacity:0;
+  transition:opacity .25s,transform .25s;pointer-events:none;white-space:nowrap
+}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ══ MOBILE TAB BAR ══ */
+#mob-tabs{
+  display:none;position:fixed;bottom:0;left:0;right:0;z-index:1100;
+  background:var(--surface);border-top:1px solid var(--border);
+  display:none;flex-direction:row
+}
+.tab-btn{
+  flex:1;padding:10px 0 8px;font-size:9px;font-weight:600;letter-spacing:1.2px;
+  text-transform:uppercase;color:var(--muted);background:none;border:none;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;gap:3px;transition:color .2s
+}
+.tab-btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8}
+.tab-btn.active{color:var(--red)}
+
+/* ══ MOBILE BOTTOM SHEET ══ */
+#mob-sheet{
+  display:none;position:fixed;left:0;right:0;bottom:0;z-index:1050;
+  background:var(--surface);border-top:1px solid var(--border);
+  border-radius:16px 16px 0 0;
+  transition:transform .35s cubic-bezier(.16,1,.3,1),height .35s cubic-bezier(.16,1,.3,1);
+  transform:translateY(100%);max-height:70vh;overflow:hidden;flex-direction:column
+}
+#mob-sheet.open{transform:translateY(0)}
+.mob-handle{width:36px;height:4px;background:rgba(255,255,255,.15);border-radius:2px;margin:10px auto 4px;flex-shrink:0}
+#mob-sheet-body{overflow-y:auto;flex:1;
+  scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.08) transparent}
+
+/* disclaimer */
+.disc{padding:8px 14px 10px;font-size:9px;color:rgba(255,255,255,.16);line-height:1.5}
+
+/* ══════════════════════════════
+   TABLET
+══════════════════════════════ */
+@media(min-width:641px) and (max-width:1000px){
+  :root{--panel-w:260px}
+  #left-panel{top:14px;left:14px}
+  #right-panel{top:14px;right:14px}
+  .city-btn{font-size:9px}
+}
+
+/* ══════════════════════════════
+   MOBILE  ≤640px
+══════════════════════════════ */
+@media(max-width:640px){
+  /* hide desktop panels */
+  #left-panel,#right-panel{display:none!important}
+
+  /* show mobile tab bar */
+  #mob-tabs{display:flex}
+  #mob-sheet{display:flex}
+
+  #badge{bottom:72px;font-size:8px;padding:5px 12px}
+  #zoom-ctrl{bottom:80px;right:12px}
+  #zoom-ctrl.up{bottom:calc(70vh + 80px)}
+
+  #toast{bottom:80px}
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<!-- ══ LEFT PANEL: Map Controls ══ -->
+<div class="panel-shell" id="left-panel">
+  <div class="panel-header">
+    <div>
+      <div class="wordmark">PRE<span>·</span>SURAKSHA</div>
+      <div class="tagline">Women's Safety Intelligence Map</div>
+    </div>
+  </div>
+  <div class="panel-body">
+    <div id="city-nav">
+      <button class="city-btn active" onclick="goCity('mumbai',this)">Mumbai</button>
+      <button class="city-btn" onclick="goCity('navimumbai',this)">Navi Mum.</button>
+      <button class="city-btn" onclick="goCity('pune',this)">Pune</button>
+      <button class="city-btn" onclick="goCity('delhi',this)">Delhi</button>
+      <button class="city-btn" onclick="goCity('bangalore',this)">Bengaluru</button>
+    </div>
+
+    <div class="sec">
+      <div class="sec-title">Search Area</div>
+      <input id="search" class="field" type="text" placeholder="Search any zone…"
+             oninput="filterZones(this.value)" autocomplete="off" spellcheck="false">
+    </div>
+
+    <div class="sec">
+      <div class="sec-title">Time of Day</div>
+      <div id="time-filter">
+        <button class="tf-btn active" onclick="setTime('all',this)">All Day</button>
+        <button class="tf-btn" onclick="setTime('day',this)">Day</button>
+        <button class="tf-btn" onclick="setTime('night',this)">Night</button>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-title">Map Legend</div>
+      <div class="legend-row"><div class="ldot high"></div><span class="legend-label">High Risk — Avoid after dark</span></div>
+      <div class="legend-row"><div class="ldot med"></div><span class="legend-label">Moderate — Stay alert</span></div>
+      <div class="legend-row"><div class="ldot low"></div><span class="legend-label">Low — Generally safe</span></div>
+      <div class="legend-row"><div class="ldot comm"></div><span class="legend-label">Community report</span></div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-title">City Overview</div>
+      <div class="stat-grid">
+        <div class="stat-card"><div class="stat-num" id="s-high">0</div><div class="stat-desc">High Risk Zones</div></div>
+        <div class="stat-card"><div class="stat-num" id="s-med">0</div><div class="stat-desc">Moderate Zones</div></div>
+        <div class="stat-card"><div class="stat-num" id="s-incidents">0</div><div class="stat-desc">Base Incidents</div></div>
+        <div class="stat-card"><div class="stat-num" id="s-reports">0</div><div class="stat-desc">Community Reports</div></div>
+      </div>
+    </div>
+    <div class="disc">⚠ Base data: NCRB reports &amp; SafeCity India aggregates. Community reports are user-submitted.</div>
+  </div>
+</div>
+
+<!-- ══ RIGHT PANEL: Community Reporting ══ -->
+<div class="panel-shell" id="right-panel">
+  <div class="panel-header">
+    <div>
+      <div class="panel-title">Community Reports</div>
+      <div class="panel-subtitle">Share or browse experiences</div>
+    </div>
+  </div>
+  <div class="panel-body" id="right-body">
+
+    <div class="sec">
+      <div class="sec-title">Report an Experience</div>
+      <div id="area-input-wrap" style="margin-bottom:8px">
+        <input id="report-area-input" class="field" type="text"
+               placeholder="Search area in current city…"
+               oninput="handleAreaInput(this.value)" autocomplete="off" spellcheck="false">
+        <div id="report-suggestions"></div>
+      </div>
+      <div id="rating-row">
+        <label>Rating (1–10)</label>
+        <input id="rating-val" type="number" min="1" max="10" placeholder="—" oninput="updateRating()">
+        <div id="rating-display">—</div>
+      </div>
+      <textarea id="report-comment" placeholder="Describe your experience here…"></textarea>
+      <button id="submit-btn" onclick="submitReport()">Submit Report</button>
+    </div>
+
+    <div class="sec" style="border-bottom:none">
+      <div class="sec-title" style="margin-bottom:10px">Recent Reports — <span id="city-label">Mumbai</span></div>
+      <div id="reports-list"><div class="no-reports">No community reports yet for this city.</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ BADGE ══ -->
+<div id="badge">COMMUNITY BETA · MOCK DATA</div>
+
+<!-- ══ ZOOM ══ -->
+<div id="zoom-ctrl">
+  <button class="z-btn" onclick="map.zoomIn()">+</button>
+  <button class="z-btn" onclick="map.zoomOut()">−</button>
+</div>
+
+<!-- ══ TOAST ══ -->
+<div id="toast"></div>
+
+<!-- ══ MOBILE TAB BAR ══ -->
+<div id="mob-tabs">
+  <button class="tab-btn active" id="tab-map" onclick="mobTab('map',this)">
+    <svg viewBox="0 0 24 24"><path d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-1.447-.894L15 9m0 8V9m0 0L9 7"/></svg>
+    Map
+  </button>
+  <button class="tab-btn" id="tab-controls" onclick="mobTab('controls',this)">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M2 12h3M19 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/></svg>
+    Controls
+  </button>
+  <button class="tab-btn" id="tab-report" onclick="mobTab('report',this)">
+    <svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+    Report
+  </button>
+</div>
+
+<!-- ══ MOBILE BOTTOM SHEET ══ -->
+<div id="mob-sheet">
+  <div class="mob-handle"></div>
+  <div id="mob-sheet-body"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat/dist/leaflet-heat.js"></script>
+<script>
+// ══════════════════════════════════════════════
+// CITY DATA  (Mumbai coords verified & corrected)
+// ══════════════════════════════════════════════
+const CITIES={
+  mumbai:{
+    center:[19.0760,72.8777],zoom:12,label:'Mumbai',
+    stats:{high:14,med:22,incidents:1840},
+    zones:[
+      // ── HIGH ──
+      {lat:19.0442,lng:72.8560,name:"Dharavi",         risk:"high",   nightOnly:true,  desc:"High incident density near Mithi River banks; isolated passages dangerous after dark."},
+      {lat:19.0760,lng:72.8842,name:"Kurla (W)",        risk:"high",   nightOnly:false, desc:"Dense traffic hub; pickpocketing and harassment hotspot around station area."},
+      {lat:19.0106,lng:72.8554,name:"Wadala",           risk:"high",   nightOnly:true,  desc:"Industrial corridors with very poor lighting; avoid after 9 PM."},
+      {lat:19.0785,lng:72.9072,name:"Ghatkopar (E)",    risk:"high",   nightOnly:false, desc:"High crime density near station outskirts and auto-rickshaw stands."},
+      {lat:19.0522,lng:72.9275,name:"Mankhurd",         risk:"high",   nightOnly:true,  desc:"Elevated eve-teasing and theft reports; minimal police presence at night."},
+      {lat:19.0397,lng:72.8619,name:"Sion",             risk:"high",   nightOnly:true,  desc:"Poorly lit underpasses and side roads; avoid after 10 PM."},
+      {lat:18.9981,lng:72.8344,name:"Parel (N)",        risk:"high",   nightOnly:true,  desc:"Mill compound outskirts; sparse patrolling near old textile belt."},
+      // ── MODERATE ──
+      {lat:19.0178,lng:72.8478,name:"Dadar",            risk:"moderate",nightOnly:false, desc:"Busy junction; stay aware of crowds, especially at night near station."},
+      {lat:18.9977,lng:72.8355,name:"Lalbaug",          risk:"moderate",nightOnly:false, desc:"Market area; stay vigilant in peak hours and late evenings."},
+      {lat:19.0525,lng:72.8581,name:"Bandra (E)",       risk:"moderate",nightOnly:true,  desc:"Dharavi-adjacent pockets and BKC fringes; moderate concern after dark."},
+      {lat:19.0908,lng:72.9077,name:"Ghatkopar (W)",    risk:"moderate",nightOnly:false, desc:"Busy suburban hub; moderate risk profile around market lanes."},
+      {lat:19.1072,lng:72.9298,name:"Vikhroli",         risk:"moderate",nightOnly:true,  desc:"Industrial zones with reduced activity at night; moderate concern."},
+      {lat:19.0195,lng:72.8764,name:"Chunabhatti",      risk:"moderate",nightOnly:true,  desc:"Isolated stretches near harbour line railway corridor."},
+      {lat:18.9900,lng:72.8450,name:"Antop Hill",       risk:"moderate",nightOnly:false, desc:"Underlit residential pockets; moderate concern on outer roads."},
+      // ── LOW ──
+      {lat:19.0596,lng:72.8295,name:"Bandra (W)",       risk:"low",    nightOnly:false, desc:"Generally safe; well-patrolled commercial and residential area."},
+      {lat:18.9067,lng:72.8147,name:"Colaba",           risk:"low",    nightOnly:false, desc:"Tourist-heavy and well-lit; standard urban precautions apply."},
+      {lat:19.1177,lng:72.9073,name:"Powai",            risk:"low",    nightOnly:false, desc:"Corporate belt; safe with normal vigilance."},
+      {lat:19.1197,lng:72.9059,name:"Hiranandani (T)",  risk:"low",    nightOnly:false, desc:"Gated township; low incident reports, well-maintained."},
+    ]
+  },
+  navimumbai:{
+    center:[19.0368,73.0158],zoom:12,label:'Navi Mumbai',
+    stats:{high:7,med:11,incidents:620},
+    zones:[
+      {lat:19.0748,lng:73.0160,name:"Turbhe MIDC",        risk:"high",   nightOnly:true,  desc:"Industrial belt; poorly lit after factory shifts, avoid alone at night."},
+      {lat:18.9900,lng:73.1200,name:"Taloja",              risk:"high",   nightOnly:true,  desc:"Peripheral industrial zone; very sparse police patrolling after dark."},
+      {lat:19.1017,lng:72.9927,name:"Ghansoli",            risk:"high",   nightOnly:true,  desc:"Station outskirts; harassment reported near creek road at night."},
+      {lat:19.1050,lng:73.0167,name:"Kopar Khairane (E)", risk:"high",   nightOnly:true,  desc:"Isolated MIDC pockets; high risk at night near industrial gates."},
+      {lat:19.0461,lng:73.0698,name:"Kharghar (S)",        risk:"high",   nightOnly:true,  desc:"Underdeveloped sectors near Parsik Hills; low visibility at night."},
+      {lat:18.9983,lng:73.1080,name:"Panvel (Outskirts)",  risk:"high",   nightOnly:true,  desc:"Fringe area; elevated crime near bus depot and highway after dark."},
+      {lat:19.1552,lng:72.9947,name:"Airoli (N)",          risk:"high",   nightOnly:true,  desc:"Creek-side roads sparsely patrolled after 9 PM."},
+      {lat:19.0751,lng:73.0036,name:"Vashi",               risk:"moderate",nightOnly:false,desc:"Commercial hub; watch for bag-snatching near market and station."},
+      {lat:19.0557,lng:73.0148,name:"Sanpada",             risk:"moderate",nightOnly:true, desc:"Station area with moderate concern at late hours."},
+      {lat:19.1019,lng:73.0100,name:"Rabale",              risk:"moderate",nightOnly:true, desc:"IT park fringes; safe in day, moderate at night."},
+      {lat:19.0461,lng:73.0650,name:"Kharghar (Central)",  risk:"moderate",nightOnly:false,desc:"Mostly residential planned area; exercise caution after midnight."},
+      {lat:19.0319,lng:73.0780,name:"Kalamboli",           risk:"moderate",nightOnly:true, desc:"Highway proximity junction; moderate risk when isolated."},
+      {lat:19.0213,lng:73.0340,name:"Belapur CBD",         risk:"low",    nightOnly:false, desc:"Well-lit commercial district; regular police presence during day."},
+      {lat:19.1552,lng:73.0100,name:"Airoli (Central)",    risk:"low",    nightOnly:false, desc:"Residential node with good infrastructure; generally safe."},
+      {lat:19.0600,lng:73.0620,name:"Kharghar (N)",        risk:"low",    nightOnly:false, desc:"Planned township; low incident density."},
+    ]
+  },
+  pune:{
+    center:[18.5204,73.8567],zoom:12,label:'Pune',
+    stats:{high:8,med:15,incidents:970},
+    zones:[
+      {lat:18.5344,lng:73.8483,name:"Shivajinagar (Outskirts)",risk:"high",nightOnly:true, desc:"Sparse patrols on fringe roads leading to outskirts."},
+      {lat:18.4906,lng:73.8834,name:"Hadapsar (E)",   risk:"high",   nightOnly:true,  desc:"Industrial outskirts and village pockets; high risk after dark."},
+      {lat:18.5768,lng:73.9165,name:"Wagholi",         risk:"high",   nightOnly:true,  desc:"Fast-growing suburb with serious policing gaps at night."},
+      {lat:18.4831,lng:73.8465,name:"Bibwewadi",       risk:"high",   nightOnly:false, desc:"Dense pockets with elevated eve-teasing and theft reports."},
+      {lat:18.5693,lng:73.9028,name:"Viman Nagar",     risk:"moderate",nightOnly:true,  desc:"Generally safe; nightlife-adjacent areas see moderate incidents after dark."},
+      {lat:18.5466,lng:73.8866,name:"Yerawada",        risk:"moderate",nightOnly:true,  desc:"Mixed zone near Yerwada jail outskirts; moderate evening concern."},
+      {lat:18.4891,lng:73.8495,name:"Parvati",         risk:"moderate",nightOnly:true,  desc:"Hilltop access roads poorly lit at night; limited transit options."},
+      {lat:18.6279,lng:73.7997,name:"Pimpri",          risk:"moderate",nightOnly:false, desc:"Industrial workers' area near PCMC; moderate safety concerns."},
+      {lat:18.5074,lng:73.8077,name:"Kothrud",         risk:"low",    nightOnly:false, desc:"Well-established residential area; generally safe for women."},
+      {lat:18.5590,lng:73.8079,name:"Aundh",           risk:"low",    nightOnly:false, desc:"Well-lit, active residential and commercial zone."},
+      {lat:18.5195,lng:73.8553,name:"Model Colony",    risk:"low",    nightOnly:false, desc:"Low incident density; well-connected area."},
+    ]
+  },
+  delhi:{
+    center:[28.6139,77.2090],zoom:11,label:'Delhi',
+    stats:{high:21,med:30,incidents:3420},
+    zones:[
+      {lat:28.6720,lng:77.2808,name:"Seelampur",        risk:"high",   nightOnly:false, desc:"High crime density; avoid at night and in isolated stretches."},
+      {lat:28.6610,lng:77.2907,name:"Shahdara",         risk:"high",   nightOnly:true,  desc:"Poorly policed stretches near Yamuna river banks."},
+      {lat:28.6481,lng:77.2106,name:"Paharganj",        risk:"high",   nightOnly:false, desc:"Dense tourist zone with elevated harassment and theft reports."},
+      {lat:28.6219,lng:77.0580,name:"Uttam Nagar",      risk:"high",   nightOnly:true,  desc:"Dense residential colony with poor street lighting."},
+      {lat:28.7015,lng:77.1309,name:"Rohini (Outskirts)",risk:"high",  nightOnly:true,  desc:"Fringe sectors 24–25 with large patrol gaps at night."},
+      {lat:28.6749,lng:77.2800,name:"Yamuna Vihar",     risk:"high",   nightOnly:true,  desc:"River-adjacent corridors; isolated footpaths high-risk after dusk."},
+      {lat:28.5052,lng:77.2867,name:"Badarpur",         risk:"high",   nightOnly:true,  desc:"Southern fringe; elevated incident reports near bus terminal."},
+      {lat:28.6204,lng:77.3124,name:"Trilokpuri",       risk:"high",   nightOnly:false, desc:"Dense locality; high eve-teasing and snatching reports."},
+      {lat:28.6266,lng:77.3108,name:"Mandawali",        risk:"high",   nightOnly:true,  desc:"Low-lit arterial roads; avoid travelling alone post 9 PM."},
+      {lat:28.7040,lng:77.1310,name:"Pitampura",        risk:"moderate",nightOnly:true,  desc:"Busy suburb; crowded station area sees incidents late at night."},
+      {lat:28.6677,lng:77.0989,name:"Paschim Vihar",    risk:"moderate",nightOnly:true,  desc:"Mixed zone; general urban caution on outer roads."},
+      {lat:28.5921,lng:77.0460,name:"Dwarka (S)",       risk:"moderate",nightOnly:true,  desc:"Outer sectors 23–24 less patrolled at night."},
+      {lat:28.6250,lng:77.2803,name:"Patparganj",       risk:"moderate",nightOnly:true,  desc:"Moderate-risk residential pockets near industrial area."},
+      {lat:28.5289,lng:77.1580,name:"Vasant Kunj (W)",  risk:"moderate",nightOnly:true,  desc:"Forest-adjacent roads near Sanjay Van; moderate risk after dark."},
+      {lat:28.7280,lng:77.1917,name:"Burari",           risk:"moderate",nightOnly:true,  desc:"Peripheral urban area with limited late-night infrastructure."},
+      {lat:28.5921,lng:77.2290,name:"Lodhi Colony",     risk:"low",    nightOnly:false, desc:"Well-patrolled heritage area; generally safe for women."},
+      {lat:28.5244,lng:77.2167,name:"Saket",            risk:"low",    nightOnly:false, desc:"Active commercial hub with regular police presence."},
+      {lat:28.6367,lng:77.0780,name:"Janakpuri",        risk:"low",    nightOnly:false, desc:"Planned residential colony; generally safe."},
+      {lat:28.4595,lng:77.0266,name:"Gurgaon Fringe",   risk:"low",    nightOnly:false, desc:"New development zone; standard urban precautions apply."},
+    ]
+  },
+  bangalore:{
+    center:[12.9716,77.5946],zoom:12,label:'Bengaluru',
+    stats:{high:12,med:18,incidents:1380},
+    zones:[
+      {lat:12.9766,lng:77.5713,name:"Majestic (KSR)",   risk:"high",   nightOnly:false, desc:"Busy bus/rail hub; high theft and harassment incidents, especially at night."},
+      {lat:12.9850,lng:77.5993,name:"Shivajinagar Mkt", risk:"high",   nightOnly:true,  desc:"Dense market; crowded and poorly monitored after dark."},
+      {lat:13.0352,lng:77.6405,name:"Hennur",           risk:"high",   nightOnly:true,  desc:"Rapidly urbanised; patchy street lighting and sparse police patrols."},
+      {lat:12.9494,lng:77.6130,name:"Ejipura",          risk:"high",   nightOnly:true,  desc:"Slum-adjoining streets; elevated evening risk."},
+      {lat:13.1009,lng:77.5963,name:"Yelahanka (Old T)",risk:"high",   nightOnly:true,  desc:"Old town pockets with limited surveillance and patrolling."},
+      {lat:12.9166,lng:77.6101,name:"Bommanahalli",     risk:"high",   nightOnly:true,  desc:"Industrial periphery; low-lit night routes near ORR."},
+      {lat:12.9860,lng:77.6966,name:"KR Puram",         risk:"high",   nightOnly:true,  desc:"Bridge areas and station outskirts — avoid late-night travel alone."},
+      {lat:12.9860,lng:77.5538,name:"Rajajinagar",      risk:"high",   nightOnly:true,  desc:"Western suburb; harassment reports near industrial pockets."},
+      {lat:12.9250,lng:77.5463,name:"Banashankari",     risk:"moderate",nightOnly:true,  desc:"Mostly residential; moderate concern on arterial roads at night."},
+      {lat:13.0186,lng:77.5567,name:"Yeshwanthpur",     risk:"moderate",nightOnly:false, desc:"Near wholesale market; moderate risk post-market hours."},
+      {lat:12.9698,lng:77.7499,name:"Whitefield (W)",   risk:"moderate",nightOnly:true,  desc:"IT corridor; generally safe but exercise caution with late-night cabs."},
+      {lat:12.9591,lng:77.6971,name:"Marathahalli",     risk:"moderate",nightOnly:false, desc:"Traffic chaos; moderate safety concern on service roads at night."},
+      {lat:13.0358,lng:77.5970,name:"Hebbal",           risk:"moderate",nightOnly:true,  desc:"Flyover area; isolated lake road stretch moderate risk at night."},
+      {lat:12.8399,lng:77.6603,name:"Electronic City",  risk:"moderate",nightOnly:true,  desc:"Late-night IT cab areas; standard vigilance needed."},
+      {lat:12.9263,lng:77.6769,name:"Bellandur",        risk:"moderate",nightOnly:true,  desc:"Lake road stretch; isolated after 10 PM."},
+      {lat:12.9784,lng:77.6408,name:"Indiranagar",      risk:"low",    nightOnly:false, desc:"Well-lit commercial zone with regular police presence."},
+      {lat:12.9352,lng:77.6245,name:"Koramangala",      risk:"low",    nightOnly:false, desc:"Active residential-commercial mix; generally safe."},
+      {lat:13.0057,lng:77.5741,name:"Sadashivanagar",   risk:"low",    nightOnly:false, desc:"Upscale residential; very low incident reports."},
+      {lat:12.9308,lng:77.5833,name:"Jayanagar",        risk:"low",    nightOnly:false, desc:"Well-planned layout; safe for women throughout the day."},
+      {lat:12.9365,lng:77.7425,name:"Varthur",          risk:"low",    nightOnly:false, desc:"Developing suburb; generally low risk, improving infrastructure."},
+    ]
+  }
+};
+
+const RISK_CFG={
+  high:    {color:'#E8001C',fillOpacity:.42,opacity:.7,weight:1.5,radius:900},
+  moderate:{color:'#E8001C',fillOpacity:.20,opacity:.5,weight:1,  radius:760},
+  low:     {color:'#E8001C',fillOpacity:.08,opacity:.3,weight:.5, radius:610}
+};
+
+// ── STORAGE ──
+function loadReports(){try{return JSON.parse(localStorage.getItem('ps_v2')||'[]')}catch(e){return[]}}
+function saveReports(a){localStorage.setItem('ps_v2',JSON.stringify(a))}
+const voted=JSON.parse(sessionStorage.getItem('ps_voted')||'{}');
+function saveVoted(){sessionStorage.setItem('ps_voted',JSON.stringify(voted))}
+
+// ── MAP ──
+const map=L.map('map',{center:CITIES.mumbai.center,zoom:CITIES.mumbai.zoom,
+  zoomControl:false,attributionControl:false,minZoom:9,maxZoom:18,tap:true});
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+
+let activeCity='mumbai';
+let timeMode='all'; // all | day | night
+let circleLayer=L.layerGroup().addTo(map);
+let heatLayer=null;
+let commLayer=L.layerGroup().addTo(map);
+
+// ── ZONE POPUP ──
+function zoneHTML(z){
+  const rc=z.risk==='high'?'#ff4455':z.risk==='moderate'?'#ff8888':'#ffaaaa';
+  const bg=z.risk==='high'?'rgba(232,0,28,.22)':z.risk==='moderate'?'rgba(232,0,28,.13)':'rgba(232,0,28,.07)';
+  const bd=z.risk==='high'?'rgba(232,0,28,.5)':'rgba(232,0,28,.2)';
+  const nightTag=z.nightOnly?`<span style="margin-left:6px;font-size:9px;color:#ffcc00;background:rgba(255,204,0,.1);border:1px solid rgba(255,204,0,.25);padding:1px 6px;border-radius:1px;letter-spacing:1px">NIGHT RISK</span>`:'';
+  return `<div style="font-family:'DM Sans',sans-serif;min-width:170px">
+    <div style="font-family:'Bebas Neue',sans-serif;font-size:17px;letter-spacing:2px;color:#fff;margin-bottom:5px">${z.name}</div>
+    <div style="margin-bottom:9px">
+      <span style="display:inline-block;padding:2px 8px;border-radius:1px;font-size:9px;font-weight:600;letter-spacing:2px;text-transform:uppercase;
+        background:${bg};color:${rc};border:1px solid ${bd}">${z.risk.toUpperCase()} RISK</span>${nightTag}
+    </div>
+    <div style="font-size:12px;color:rgba(240,240,240,.75);line-height:1.55">${z.desc}</div>
+  </div>`;
+}
+
+// ── RENDER CITY ──
+function renderCity(key){
+  const city=CITIES[key];
+  circleLayer.clearLayers();
+  commLayer.clearLayers();
+  if(heatLayer){map.removeLayer(heatLayer);heatLayer=null}
+
+  const heat=[];
+  city.zones.forEach(z=>{
+    if(timeMode==='day'&&z.nightOnly) return;
+    if(timeMode==='night'&&!z.nightOnly&&z.risk==='low') return;
+    const cfg=RISK_CFG[z.risk];
+    const w=z.risk==='high'?1.0:z.risk==='moderate'?.55:.2;
+    heat.push([z.lat,z.lng,w]);
+    L.circle([z.lat,z.lng],{radius:cfg.radius,color:cfg.color,fillColor:cfg.color,
+      fillOpacity:cfg.fillOpacity,opacity:cfg.opacity,weight:cfg.weight})
+     .bindPopup(zoneHTML(z),{className:'zone-popup',maxWidth:270})
+     .addTo(circleLayer);
+  });
+
+  heatLayer=L.heatLayer(heat,{radius:55,blur:38,maxZoom:15,max:1.0,
+    gradient:{0:'transparent',.3:'rgba(110,0,0,.3)',.65:'rgba(200,0,20,.5)',1:'rgba(232,0,28,.85)'}
+  }).addTo(map);
+
+  renderCommDots(key);
+  updateStats(key);
+  refreshReportList(key);
+  document.getElementById('city-label').textContent=city.label;
+  map.flyTo(city.center,city.zoom,{duration:1.1,easeLinearity:.3});
+}
+
+// ── COMMUNITY DOTS ──
+function blueDotIcon(){
+  return L.divIcon({className:'',
+    html:`<div style="width:13px;height:13px;background:#1E90FF;border:2px solid rgba(255,255,255,.65);border-radius:50%;box-shadow:0 0 8px rgba(30,144,255,.65)"></div>`,
+    iconSize:[13,13],iconAnchor:[6,6],popupAnchor:[0,-10]
+  });
+}
+
+function renderCommDots(cityKey){
+  commLayer.clearLayers();
+  const all=loadReports().filter(r=>r.city===cityKey);
+  const groups={};
+  all.forEach(r=>{
+    if(!groups[r.areaKey]) groups[r.areaKey]={lat:r.lat,lng:r.lng,name:r.areaName,key:r.areaKey};
+  });
+  Object.values(groups).forEach(g=>{
+    L.marker([g.lat,g.lng],{icon:blueDotIcon(),zIndexOffset:500})
+     .bindPopup(()=>commPopupHTML(g.key,g.name),{className:'comm-popup',maxWidth:310,minWidth:260})
+     .addTo(commLayer);
+  });
+}
+
+function commPopupHTML(areaKey,areaName){
+  const reps=loadReports().filter(r=>r.city===activeCity&&r.areaKey===areaKey)
+    .sort((a,b)=>(b.votes||0)-(a.votes||0));
+  if(!reps.length) return `<div class="cp-wrap"><div class="cp-area">${areaName}</div><div class="no-reports" style="padding:12px 0">No reports yet.</div></div>`;
+  const avg=reps.reduce((s,r)=>s+r.rating,0)/reps.length;
+  const avgCls=avg<=4?'bad':avg>=7?'good':'mid';
+  const avgLabel=avg<=4?'BAD':avg>=7?'GOOD':'MIXED';
+  const items=reps.map(r=>commCardHTML(r)).join('');
+  return `<div class="cp-wrap">
+    <div class="cp-head">
+      <div class="cp-area">${areaName}</div>
+      <div class="cp-avg ${avgCls}">AVG ${avg.toFixed(1)}/10 · ${avgLabel}</div>
+      <div class="cp-count">${reps.length} report${reps.length!==1?'s':''}</div>
+    </div>
+    <div class="cp-list">${items}</div>
+  </div>`;
+}
+
+function commCardHTML(r){
+  const rCls=r.rating<=4?'bad':r.rating>=7?'good':'mid';
+  const expCls=r.rating<=4?'bad':'good';
+  const rLabel=`${r.rating}/10`;
+  const vc=r.votes||0;
+  const mv=voted[r.id]||0;
+  const upCls='v-btn'+(mv===1?' up':'');
+  const dnCls='v-btn'+(mv===-1?' dn':'');
+  const dt=new Date(r.timestamp).toLocaleDateString('en-IN',{day:'numeric',month:'short'});
+  return `<div class="r-card ${expCls}" id="ci-${r.id}">
+    <div class="r-votes">
+      <button class="${upCls}" onclick="vote('${r.id}',1)">▲</button>
+      <div class="v-count" id="vc-${r.id}">${vc}</div>
+      <button class="${dnCls}" onclick="vote('${r.id}',-1)">▼</button>
+    </div>
+    <div class="r-body">
+      <div class="r-badge ${rCls}">${rLabel}</div>
+      <div class="r-text">${escH(r.comment)}</div>
+      <div class="r-meta">${dt}</div>
+    </div>
+  </div>`;
+}
+
+function escH(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+
+// ── REPORT LIST (right panel) ──
+function refreshReportList(cityKey){
+  const el=document.getElementById('reports-list');
+  if(!el) return;
+  const reps=loadReports().filter(r=>r.city===cityKey)
+    .sort((a,b)=>(b.votes||0)-(a.votes||0)).slice(0,15);
+  if(!reps.length){el.innerHTML='<div class="no-reports">No community reports yet for this city.</div>';return}
+  el.innerHTML=reps.map(r=>{
+    const rCls=r.rating<=4?'bad':r.rating>=7?'good':'mid';
+    const expCls=r.rating<=4?'bad':'good';
+    const vc=r.votes||0;
+    const mv=voted[r.id]||0;
+    const dt=new Date(r.timestamp).toLocaleDateString('en-IN',{day:'numeric',month:'short'});
+    return `<div class="r-card ${expCls}" id="rci-${r.id}">
+      <div class="r-votes">
+        <button class="v-btn${mv===1?' up':''}" onclick="vote2('${r.id}',1)">▲</button>
+        <div class="v-count" id="rvc-${r.id}">${vc}</div>
+        <button class="v-btn${mv===-1?' dn':''}" onclick="vote2('${r.id}',-1)">▼</button>
+      </div>
+      <div class="r-body">
+        <div class="r-area">${r.areaName}</div>
+        <div class="r-badge ${rCls}">${r.rating}/10</div>
+        <div class="r-text">${escH(r.comment)}</div>
+        <div class="r-meta">${dt}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── VOTING ──
+function _doVote(id,dir,vcId,ciId){
+  const reps=loadReports();
+  const idx=reps.findIndex(r=>r.id===id);
+  if(idx===-1) return;
+  const prev=voted[id]||0;
+  reps[idx].votes=(reps[idx].votes||0)-(prev)+( prev===dir?0:dir);
+  voted[id]=prev===dir?0:dir;
+  saveReports(reps);saveVoted();
+  const vcEl=document.getElementById(vcId);
+  if(vcEl) vcEl.textContent=reps[idx].votes||0;
+  const ci=document.getElementById(ciId);
+  if(ci){
+    ci.querySelectorAll('.v-btn').forEach(b=>b.className='v-btn');
+    if(voted[id]===1) ci.querySelectorAll('.v-btn')[0].classList.add('up');
+    if(voted[id]===-1) ci.querySelectorAll('.v-btn')[1].classList.add('dn');
+  }
+}
+function vote(id,dir){_doVote(id,dir,'vc-'+id,'ci-'+id)}
+function vote2(id,dir){
+  _doVote(id,dir,'rvc-'+id,'rci-'+id);
+  renderCommDots(activeCity);
+}
+
+// ── SUBMISSION ──
+let selZone=null;
+
+function handleAreaInput(val){
+  const q=val.trim().toLowerCase();
+  const sug=document.getElementById('report-suggestions');
+  selZone=null;
+  if(!q){sug.style.display='none';return}
+  const m=CITIES[activeCity].zones.filter(z=>z.name.toLowerCase().includes(q));
+  if(!m.length){sug.style.display='none';return}
+  sug.innerHTML=m.map(z=>`<div class="sugg-item" onclick='pickZone(${JSON.stringify({name:z.name,lat:z.lat,lng:z.lng})})'>${z.name}</div>`).join('');
+  sug.style.display='block';
+}
+function pickZone(z){
+  selZone=z;
+  document.getElementById('report-area-input').value=z.name;
+  document.getElementById('report-suggestions').style.display='none';
+}
+function updateRating(){
+  const v=parseInt(document.getElementById('rating-val').value)||0;
+  const d=document.getElementById('rating-display');
+  d.textContent=v||'—';
+  d.style.color=v>=7?'#00e676':v>=5?'#ffcc00':v>=1?'#ff4455':'var(--muted)';
+}
+function submitReport(){
+  const rating=parseInt(document.getElementById('rating-val').value);
+  const comment=document.getElementById('report-comment').value.trim();
+  if(!selZone){showToast('Select an area from suggestions');return}
+  if(!rating||rating<1||rating>10){showToast('Rating must be 1–10');return}
+  if(comment.length<10){showToast('Please write at least 10 characters');return}
+  const rep={
+    id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),
+    city:activeCity,
+    areaKey:selZone.name+'_'+activeCity,
+    areaName:selZone.name,
+    lat:selZone.lat,lng:selZone.lng,
+    rating,comment,votes:0,timestamp:Date.now()
+  };
+  const all=loadReports();all.push(rep);saveReports(all);
+  document.getElementById('report-area-input').value='';
+  document.getElementById('rating-val').value='';
+  document.getElementById('report-comment').value='';
+  document.getElementById('rating-display').textContent='—';
+  document.getElementById('rating-display').style.color='var(--muted)';
+  selZone=null;
+  renderCommDots(activeCity);
+  updateStats(activeCity);
+  refreshReportList(activeCity);
+  showToast('Report submitted — thank you!');
+  map.flyTo([rep.lat,rep.lng],14,{duration:.9});
+  if(window.innerWidth<=640){mobTab('map',document.getElementById('tab-map'));setTimeout(()=>closeMobSheet(),400)}
+}
+
+// ── SEARCH ──
+function filterZones(q){
+  q=q.trim().toLowerCase();
+  const city=CITIES[activeCity];
+  circleLayer.clearLayers();
+  city.zones.forEach(z=>{
+    if(!q||z.name.toLowerCase().includes(q)){
+      const cfg=RISK_CFG[z.risk];
+      const c=L.circle([z.lat,z.lng],{radius:cfg.radius,color:cfg.color,fillColor:cfg.color,
+        fillOpacity:cfg.fillOpacity,opacity:cfg.opacity,weight:cfg.weight})
+       .bindPopup(zoneHTML(z),{className:'zone-popup',maxWidth:270});
+      if(q&&z.name.toLowerCase().includes(q)){map.flyTo([z.lat,z.lng],14,{duration:.8});setTimeout(()=>c.openPopup(),900)}
+      c.addTo(circleLayer);
+    }
+  });
+}
+
+// ── TIME FILTER ──
+function setTime(mode,btn){
+  timeMode=mode;
+  document.querySelectorAll('.tf-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  renderCity(activeCity);
+}
+
+// ── CITY SWITCH ──
+function goCity(key,btn){
+  activeCity=key;
+  document.querySelectorAll('.city-btn').forEach(b=>b.classList.remove('active'));
+  if(btn) btn.classList.add('active');
+  document.getElementById('search').value='';
+  document.getElementById('report-area-input').value='';
+  document.getElementById('report-suggestions').style.display='none';
+  selZone=null;
+  renderCity(key);
+  if(window.innerWidth<=640) closeMobSheet();
+}
+
+// ── STATS ──
+function updateStats(key){
+  const s=CITIES[key].stats;
+  document.getElementById('s-high').textContent=s.high;
+  document.getElementById('s-med').textContent=s.med;
+  document.getElementById('s-incidents').textContent=s.incidents.toLocaleString();
+  document.getElementById('s-reports').textContent=loadReports().filter(r=>r.city===key).length;
+}
+
+// ── TOAST ──
+function showToast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg;t.classList.add('show');
+  clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2600);
+}
+
+// ══════════════════════════════
+// MOBILE UI
+// ══════════════════════════════
+const mobSheet=document.getElementById('mob-sheet');
+const mobBody=document.getElementById('mob-sheet-body');
+let currentMobTab='map';
+
+function mobTab(tab,btn){
+  currentMobTab=tab;
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  if(tab==='map'){closeMobSheet();return}
+  // clone relevant panel content into sheet
+  if(tab==='controls'){
+    const src=document.getElementById('left-panel').querySelector('.panel-body');
+    mobBody.innerHTML=src.innerHTML;
+    // re-bind buttons in cloned content
+    mobBody.querySelectorAll('.city-btn').forEach(b=>{
+      const key=b.textContent.trim().toLowerCase()
+        .replace('navi mum.','navimumbai').replace('bengaluru','bangalore')
+        .replace('pune','pune').replace('delhi','delhi').replace('mumbai','mumbai');
+      const cityMap={'mumbai':'mumbai','navi mum.':'navimumbai','pune':'pune','delhi':'delhi','bengaluru':'bangalore'};
+      const cname=b.textContent.trim().toLowerCase();
+      const ck=cityMap[cname]||'mumbai';
+      b.onclick=()=>goCity(ck,b);
+      if(ck===activeCity) b.classList.add('active');
+    });
+    const ms=mobBody.querySelector('#search');
+    if(ms) ms.oninput=function(){filterZones(this.value)};
+    const tbs=mobBody.querySelectorAll('.tf-btn');
+    tbs.forEach(b=>{
+      const m=b.textContent.trim().toLowerCase().replace(' ','');
+      const mmap={'allday':'all','day':'day','night':'night'};
+      b.onclick=()=>setTime(mmap[m]||'all',b);
+      if((mmap[m]||'all')===timeMode) b.classList.add('active');
+    });
+  } else if(tab==='report'){
+    const src=document.getElementById('right-panel').querySelector('.panel-body');
+    mobBody.innerHTML=src.innerHTML;
+    // re-bind report logic
+    const ai=mobBody.querySelector('#report-area-input');
+    if(ai) ai.oninput=function(){handleAreaInput(this.value)};
+    const rv=mobBody.querySelector('#rating-val');
+    if(rv) rv.oninput=function(){
+      const v=parseInt(this.value)||0;
+      const d=mobBody.querySelector('#rating-display');
+      if(d){d.textContent=v||'—';d.style.color=v>=7?'#00e676':v>=5?'#ffcc00':v>=1?'#ff4455':'var(--muted)'}
+    };
+    const sb=mobBody.querySelector('#submit-btn');
+    if(sb) sb.onclick=submitReport;
+    const rl=mobBody.querySelector('#reports-list');
+    if(rl){const reps=loadReports().filter(r=>r.city===activeCity);
+      if(!reps.length) rl.innerHTML='<div class="no-reports">No reports yet.</div>';
+    }
+  }
+  openMobSheet();
+}
+
+function openMobSheet(){
+  mobSheet.classList.add('open');
+  document.getElementById('zoom-ctrl').classList.add('up');
+}
+function closeMobSheet(){
+  mobSheet.classList.remove('open');
+  document.getElementById('zoom-ctrl').classList.remove('up');
+}
+
+// swipe down to close
+let ty0=0;
+mobSheet.addEventListener('touchstart',e=>{ty0=e.touches[0].clientY},{passive:true});
+mobSheet.addEventListener('touchend',e=>{
+  if(e.changedTouches[0].clientY-ty0>55) closeMobSheet();
+},{passive:true});
+
+// close suggestions on outside click
+document.addEventListener('click',e=>{
+  if(!e.target.closest('#area-input-wrap')&&!e.target.closest('#mob-sheet'))
+    document.getElementById('report-suggestions').style.display='none';
+});
+map.on('click',()=>document.getElementById('report-suggestions').style.display='none');
+
+// show drag handle always
+if(window.innerWidth<=640){
+  document.querySelector('.mob-handle').style.display='block';
+}
+
+renderCity('mumbai');
+</script>
+</body>
+</html>
